@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>C to Flowchart Studio</title>
+  <link rel="stylesheet" href="styles.css?v=17" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" rx="7"/><path d="M20.5 11.5c-1.2-1.1-2.7-1.7-4.4-1.7-3.7 0-6.4 2.8-6.4 6.3s2.7 6.3 6.4 6.3c1.8 0 3.4-.7 4.6-1.9" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </div>
+      <div>
+        <strong>C to Flowchart</strong>
+        <span>Algorithm Visualizer</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="icon-button" id="themeBtn" title="Ubah tema" aria-label="Ubah tema">
+        <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.4-.03-.8-.08-1.18A7 7 0 0 1 12 3Z"/></svg>
+      </button>
+      <button class="secondary-button" id="uploadBtn">
+        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
+        Unggah File
+      </button>
+      <input type="file" id="fileInput" accept=".c,.txt" hidden />
+      <button class="primary-button" id="convertBtn">
+        <svg viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg>
+        Konversi
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="editor-panel">
+      <div class="panel-head">
+        <div>
+          <span class="eyebrow">SUMBER</span>
+          <h2>Editor C</h2>
+        </div>
+        <div class="language-pill"><span>C</span> .c</div>
+      </div>
+
+      <div class="template-row">
+        <label for="templateSelect">Template contoh</label>
+        <select id="templateSelect">
+          <option value="branch">Percabangan</option>
+          <option value="loop">Perulangan</option>
+          <option value="nested">Nested Loop</option>
+          <option value="switch">Switch-Case</option>
+          <option value="function">Fungsi</option>
+          <option value="empty">Ketik sendiri</option>
+        </select>
+      </div>
+
+      <div class="editor-shell">
+        <div class="editor-status">
+          <span><i class="status-dot"></i> <b id="statusText">Kode siap</b></span>
+          <span id="lineCount">20 baris</span>
+        </div>
+        <div class="code-wrap">
+          <div id="lineNumbers" class="line-numbers" aria-hidden="true"></div>
+          <textarea id="codeEditor" spellcheck="false" aria-label="Editor kode C"></textarea>
+        </div>
+      </div>
+
+      <div class="validation" id="validation">
+        <svg viewBox="0 0 24 24"><path d="M12 8v5m0 3.5v.01M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        <div><strong id="validationTitle">Tidak ada error sintaks</strong><span id="validationDetail">Kode siap dikonversi</span></div>
+      </div>
+    </aside>
+
+    <section class="canvas-panel">
+      <div class="canvas-toolbar">
+        <div class="tabs" id="functionTabs"></div>
+        <div class="canvas-actions">
+          <div class="zoom-control">
+            <button id="zoomOut" title="Perkecil" aria-label="Perkecil">−</button>
+            <span id="zoomLabel">100%</span>
+            <button id="zoomIn" title="Perbesar" aria-label="Perbesar">+</button>
+            <button id="zoomReset" title="Reset zoom" aria-label="Reset zoom">
+              <svg viewBox="0 0 24 24"><path d="M4 4v6h6M20 20v-6h-6M5.5 15.5A7 7 0 0 0 18 17m.5-8.5A7 7 0 0 0 6 7"/></svg>
+            </button>
+          </div>
+          <button class="tool-button" id="fitBtn" title="Sesuaikan layar">
+            <svg viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M8 21H3v-5m13 5h5v-5"/></svg>
+          </button>
+          <button class="tool-button active" id="panBtn" title="Geser kanvas">
+            <svg viewBox="0 0 24 24"><path d="M8.5 11V6.5a1.5 1.5 0 0 1 3 0V10m0-4.5a1.5 1.5 0 0 1 3 0V10m0-3.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V13c0 5-3 8-7.5 8H11a7 7 0 0 1-5-2l-3-3a1.5 1.5 0 0 1 2.1-2.1L8.5 16"/></svg>
+          </button>
+          <div class="export-menu-wrap">
+            <button class="export-button" id="exportBtn">
+              <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>
+              Ekspor
+              <svg class="chevron" viewBox="0 0 24 24"><path d="m7 9 5 5 5-5"/></svg>
+            </button>
+            <div class="export-menu" id="exportMenu">
+              <button data-export="png">Gambar PNG</button>
+              <button data-export="svg">Vektor SVG</button>
+              <button data-export="pdf">Dokumen PDF</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="canvas-stage" id="canvasStage">
+        <div class="canvas-grid" id="canvasGrid">
+          <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagram alir"></svg>
+        </div>
+      </div>
+
+      <div class="legend">
+        <span><i class="legend-symbol terminator"></i> Terminator</span>
+        <span><i class="legend-symbol process"></i> Proses</span>
+        <span><i class="legend-symbol io"></i> I/O</span>
+        <span><i class="legend-symbol decision"></i> Decision</span>
+        <span><i class="legend-symbol preparation"></i> Preparation</span>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js?v=23"></script>
+</body>
+</html>
