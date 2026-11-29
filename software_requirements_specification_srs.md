@@ -47,7 +47,7 @@ Mesin *parser* (AST - *Abstract Syntax Tree*) wajib memetakan setiap konstruksi 
 * **FR-09:** Sistem menggunakan *Single-Column Vertical Spine Layout*: seluruh simbol pada satu flowchart memiliki koordinat `centerX` yang identik dan tersusun vertikal. Cabang kontrol hanya dirender melalui jalur panah orthogonal pada koridor kiri/kanan, bukan dengan menggeser simbol ke samping.
 * **FR-10:** Pengguna dapat melakukan navigasi kanvas meliputi *Zoom In*, *Zoom Out*, *Reset Zoom*, *Fit to Screen*, dan *Pan* (geser layar). *Fit to Screen* menyesuaikan zoom berdasarkan ukuran diagram dan area kanvas yang tersedia.
 * **FR-10a:** Ukuran kanvas mengikuti dimensi aktual diagram agar teks flowchart panjang tetap terbaca pada zoom normal; pengguna dapat memperbesar hingga 500% dan memperkecil hingga 1%.
-* **FR-11:** Pengguna dapat menyunting label teks simbol, menggeser segmen atau titik belok jalur panah, serta memindahkan titik sambung pangkal dan kepala panah secara bebas di sepanjang tepi node. Titik sambung harus tetap menempel pada node saat node digeser, dan jalur panah tetap orthogonal.
+* **FR-11:** Pengguna dapat menyunting label teks simbol, menggeser segmen atau titik belok jalur panah, serta memindahkan titik sambung pangkal dan kepala panah secara bebas di sepanjang tepi node. Titik sambung harus tetap menempel pada node saat node digeser, jalur panah tetap orthogonal, dan label cabang Yes/No mengikuti jalur panah saat jalur atau node digeser.
 * **FR-12:** Kanvas mendukung flowchart berukuran besar tanpa simbol connector halaman; pengguna menavigasi diagram menggunakan *pan* dan *zoom*.
 * **FR-12a:** Setiap simbol flowchart menyediakan nama aksesibel dan tooltip yang memuat label teks node secara lengkap, termasuk teks output yang telah diformat.
 
@@ -227,3 +227,4 @@ Sistem wajib lolos pengujian berikut:
 6. Setelah simbol digeser secara horizontal atau vertikal, panah masuk dan keluar tetap menempel pada sisi simbol yang sesuai dan mempertahankan jalur orthogonal.
 7. Pengguna dapat memilih panah, menggeser segmen dan titik belok, serta memastikan ujung panah tetap terhubung ke node.
 8. Pengguna dapat memindahkan titik sambung kedua ujung panah di sepanjang tepi node dan memastikan titik sambung mengikuti node saat node digeser.
+9. Pengguna dapat menggeser jalur panah bercabang dan memastikan label Yes/No ikut berpindah mengikuti jalurnya.

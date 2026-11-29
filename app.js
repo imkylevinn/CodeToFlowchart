@@ -646,6 +646,64 @@ function routeEdge(edge, sourceNode, targetNode) {
   return simplifyEdgePoints(points);
 }
 
+function getEdgeLabelAnchor(points, position) {
+  const totalLength = points.slice(1).reduce((length, point, index) =>
+    length + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
+  let distanceBeforeSegment = 0;
+  let nearest = null;
+
+  for (let index = 0; index < points.length - 1; index++) {
+    const start = points[index];
+    const end = points[index + 1];
+    const segmentX = end.x - start.x;
+    const segmentY = end.y - start.y;
+    const segmentLength = Math.hypot(segmentX, segmentY);
+    const projection = segmentLength
+      ? Math.max(0, Math.min(1, ((position.x - start.x) * segmentX + (position.y - start.y) * segmentY) / (segmentLength * segmentLength)))
+      : 0;
+    const projected = { x: start.x + segmentX * projection, y: start.y + segmentY * projection };
+    const distanceSquared = (position.x - projected.x) ** 2 + (position.y - projected.y) ** 2;
+
+    if (!nearest || distanceSquared < nearest.distanceSquared) {
+      nearest = {
+        distanceSquared,
+        distance: distanceBeforeSegment + segmentLength * projection,
+        x: projected.x,
+        y: projected.y
+      };
+    }
+    distanceBeforeSegment += segmentLength;
+  }
+
+  return {
+    ratio: totalLength ? nearest.distance / totalLength : 0.5,
+    offsetX: position.x - nearest.x,
+    offsetY: position.y - nearest.y
+  };
+}
+
+function getEdgeLabelPosition(points, anchor) {
+  const totalLength = points.slice(1).reduce((length, point, index) =>
+    length + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
+  let distance = totalLength * anchor.ratio;
+
+  for (let index = 0; index < points.length - 1; index++) {
+    const start = points[index];
+    const end = points[index + 1];
+    const segmentLength = Math.hypot(end.x - start.x, end.y - start.y);
+    if (distance <= segmentLength || index === points.length - 2) {
+      const ratio = segmentLength ? Math.min(1, distance / segmentLength) : 0;
+      return {
+        x: start.x + (end.x - start.x) * ratio + anchor.offsetX,
+        y: start.y + (end.y - start.y) * ratio + anchor.offsetY
+      };
+    }
+    distance -= segmentLength;
+  }
+
+  return { x: points[0].x + anchor.offsetX, y: points[0].y + anchor.offsetY };
+}
+
 function moveEdgeSegment(points, segmentIndex, deltaX, deltaY) {
   const moved = points.map(point => ({ ...point }));
   const lastSegment = moved.length - 2;
@@ -848,7 +906,6 @@ function renderFlow(name) {
   const edges = [];
   const customSources = new Set();
   const customTargets = new Set();
-  const labelEdges = [];
   const depthSlots = new Map();
   for (const control of controls) {
     control.routeSlot = depthSlots.get(control.depth) || 0;
@@ -863,8 +920,15 @@ function renderFlow(name) {
   };
   const addEdge = (d, sourceIndex, targetIndex, label, labelX, labelY, anchor = "start") => {
     const points = parseEdgePoints(d);
-    edges.push({ d, sourceIndex, targetIndex, points, currentPoints: points, sourcePort: null, targetPort: null });
-    if (label) labelEdges.push({ label, x: labelX, y: labelY, anchor });
+    const edge = { d, sourceIndex, targetIndex, points, currentPoints: points, sourcePort: null, targetPort: null };
+    if (label) {
+      edge.label = {
+        text: label,
+        anchor,
+        position: getEdgeLabelAnchor(points, { x: labelX, y: labelY })
+      };
+    }
+    edges.push(edge);
   };
 
   for (const control of controls) {
@@ -1031,8 +1095,11 @@ function renderFlow(name) {
     html += `<path class="flow-edge-hit" data-edge-index="${index}" d="${edge.d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"><title>Klik panah, lalu seret segmen atau titik belok untuk mengubah jalurnya</title></path>`;
     html += `<path class="flow-edge" data-edge-index="${index}" d="${edge.d}" fill="none" stroke="#9ba7ba" stroke-width="1.5" marker-end="url(#arrow)" pointer-events="none"/>`;
   }
-  for (const label of labelEdges) {
-    html += `<text x="${label.x}" y="${label.y}" text-anchor="${label.anchor}" font-size="9" font-weight="700" fill="#65738a">${label.label}</text>`;
+  for (let index = 0; index < edges.length; index++) {
+    const edge = edges[index];
+    if (!edge.label) continue;
+    const position = getEdgeLabelPosition(edge.currentPoints, edge.label.position);
+    html += `<text class="flow-edge-label" data-edge-index="${index}" x="${position.x}" y="${position.y}" text-anchor="${edge.label.anchor}" font-size="9" font-weight="700" fill="#65738a">${edge.label.text}</text>`;
   }
   for (let index = 0; index < flatNodes.length; index++) {
     const node = flatNodes[index];
@@ -1050,6 +1117,8 @@ function bindNodeDrag(edges) {
   const nodesByIndex = new Map(nodes.map(node => [Number(node.dataset.index), node]));
   const edgeElements = svg.querySelectorAll(".flow-edge");
   const edgeHitElements = svg.querySelectorAll(".flow-edge-hit");
+  const edgeLabelElements = new Map(Array.from(svg.querySelectorAll(".flow-edge-label"))
+    .map(label => [Number(label.dataset.edgeIndex), label]));
   const edgeEditorOverlay = svg.querySelector("#edgeEditorOverlay");
   const interaction = {
     arrowDrag: null,
@@ -1072,6 +1141,12 @@ function bindNodeDrag(edges) {
     const d = serializeEdgePoints(edge.currentPoints);
     edgeElements[edgeIndex].setAttribute("d", d);
     edgeHitElements[edgeIndex].setAttribute("d", d);
+    if (edge.label) {
+      const position = getEdgeLabelPosition(edge.currentPoints, edge.label.position);
+      const label = edgeLabelElements.get(edgeIndex);
+      label.setAttribute("x", position.x);
+      label.setAttribute("y", position.y);
+    }
   };
 
   const renderEdgeEditor = () => {
