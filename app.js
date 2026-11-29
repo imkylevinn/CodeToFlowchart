@@ -93,6 +93,8 @@ const grid = $("#canvasGrid");
 const stage = $("#canvasStage");
 let zoom = 1;
 let pan = { x: 0, y: 0 };
+let selectedEdgeIndex = null;
+let edgeInteraction = null;
 let draggingCanvas = false;
 let dragStart = { x: 0, y: 0 };
 let panStart = { x: 0, y: 0 };
@@ -477,6 +479,26 @@ function getNodeCenter(node) {
   };
 }
 
+function getNodeVertices(node) {
+  const shape = node.querySelector("rect,polygon,circle");
+  const box = shape.getBBox();
+  const translation = getNodeTranslation(node);
+  if (shape.tagName.toLowerCase() === "polygon") {
+    const coordinates = shape.getAttribute("points").trim().split(/[\s,]+/).map(Number);
+    const vertices = [];
+    for (let i = 0; i < coordinates.length; i += 2) {
+      vertices.push({ x: coordinates[i] + translation.x, y: coordinates[i + 1] + translation.y });
+    }
+    return vertices;
+  }
+  return [
+    { x: box.x + translation.x, y: box.y + translation.y },
+    { x: box.x + box.width + translation.x, y: box.y + translation.y },
+    { x: box.x + box.width + translation.x, y: box.y + box.height + translation.y },
+    { x: box.x + translation.x, y: box.y + box.height + translation.y }
+  ];
+}
+
 function getNodePort(node, toward) {
   const shape = node.querySelector("rect,polygon,circle");
   const box = shape.getBBox();
@@ -488,22 +510,7 @@ function getNodePort(node, toward) {
   let direction = { x: toward.x - center.x, y: toward.y - center.y };
   if (Math.abs(direction.x) < 0.001 && Math.abs(direction.y) < 0.001) direction = { x: 0, y: 1 };
 
-  let vertices;
-  if (shape.tagName.toLowerCase() === "polygon") {
-    const coordinates = shape.getAttribute("points").trim().split(/[\s,]+/).map(Number);
-    vertices = [];
-    for (let i = 0; i < coordinates.length; i += 2) {
-      vertices.push({ x: coordinates[i] + translation.x, y: coordinates[i + 1] + translation.y });
-    }
-  } else {
-    vertices = [
-      { x: box.x + translation.x, y: box.y + translation.y },
-      { x: box.x + box.width + translation.x, y: box.y + translation.y },
-      { x: box.x + box.width + translation.x, y: box.y + box.height + translation.y },
-      { x: box.x + translation.x, y: box.y + box.height + translation.y }
-    ];
-  }
-
+  const vertices = getNodeVertices(node);
   let nearest = null;
   for (let i = 0; i < vertices.length; i++) {
     const start = vertices[i];
@@ -523,6 +530,30 @@ function getNodePort(node, toward) {
     };
   }
   return nearest || center;
+}
+
+function getNodeBoundaryPoint(node, point) {
+  const translation = getNodeTranslation(node);
+  const vertices = getNodeVertices(node);
+  let nearest = null;
+  for (let i = 0; i < vertices.length; i++) {
+    const start = vertices[i];
+    const end = vertices[(i + 1) % vertices.length];
+    const segment = { x: end.x - start.x, y: end.y - start.y };
+    const lengthSquared = segment.x * segment.x + segment.y * segment.y;
+    const projection = lengthSquared
+      ? Math.max(0, Math.min(1, ((point.x - start.x) * segment.x + (point.y - start.y) * segment.y) / lengthSquared))
+      : 0;
+    const candidate = {
+      x: start.x + segment.x * projection,
+      y: start.y + segment.y * projection
+    };
+    const distanceSquared = (point.x - candidate.x) ** 2 + (point.y - candidate.y) ** 2;
+    if (!nearest || distanceSquared < nearest.distanceSquared) {
+      nearest = { ...candidate, distanceSquared };
+    }
+  }
+  return { x: nearest.x - translation.x, y: nearest.y - translation.y };
 }
 
 function getPortAxis(center, port) {
@@ -558,56 +589,165 @@ function simplifyEdgePoints(points) {
 function routeEdge(edge, sourceNode, targetNode) {
   const sourceCenter = getNodeCenter(sourceNode);
   const targetCenter = getNodeCenter(targetNode);
-  const innerPoints = edge.points.slice(1, -1);
+  const routeTemplate = edge.editedPoints || edge.points;
+  const innerPoints = routeTemplate.slice(1, -1);
+  const sourceTranslation = getNodeTranslation(sourceNode);
+  const targetTranslation = getNodeTranslation(targetNode);
+  const start = edge.sourcePort
+    ? { x: edge.sourcePort.x + sourceTranslation.x, y: edge.sourcePort.y + sourceTranslation.y }
+    : null;
+  const end = edge.targetPort
+    ? { x: edge.targetPort.x + targetTranslation.x, y: edge.targetPort.y + targetTranslation.y }
+    : null;
   if (!innerPoints.length) {
-    const start = getNodePort(sourceNode, targetCenter);
-    const end = getNodePort(targetNode, sourceCenter);
-    const startAxis = getPortAxis(sourceCenter, start);
-    const endAxis = getPortAxis(targetCenter, end);
-    const points = [start];
+    const startPoint = start || getNodePort(sourceNode, targetCenter);
+    const endPoint = end || getNodePort(targetNode, sourceCenter);
+    const startAxis = getPortAxis(sourceCenter, startPoint);
+    const endAxis = getPortAxis(targetCenter, endPoint);
+    const points = [startPoint];
 
     if (startAxis === "horizontal" && endAxis === "horizontal") {
-      const middleX = (start.x + end.x) / 2;
-      appendEdgePoint(points, { x: middleX, y: start.y });
-      appendEdgePoint(points, { x: middleX, y: end.y });
+      const middleX = (startPoint.x + endPoint.x) / 2;
+      appendEdgePoint(points, { x: middleX, y: startPoint.y });
+      appendEdgePoint(points, { x: middleX, y: endPoint.y });
     } else if (startAxis === "vertical" && endAxis === "vertical") {
-      const middleY = (start.y + end.y) / 2;
-      appendEdgePoint(points, { x: start.x, y: middleY });
-      appendEdgePoint(points, { x: end.x, y: middleY });
+      const middleY = (startPoint.y + endPoint.y) / 2;
+      appendEdgePoint(points, { x: startPoint.x, y: middleY });
+      appendEdgePoint(points, { x: endPoint.x, y: middleY });
     } else if (startAxis === "horizontal") {
-      appendEdgePoint(points, { x: end.x, y: start.y });
+      appendEdgePoint(points, { x: endPoint.x, y: startPoint.y });
     } else {
-      appendEdgePoint(points, { x: start.x, y: end.y });
+      appendEdgePoint(points, { x: startPoint.x, y: endPoint.y });
     }
-    appendEdgePoint(points, end);
+    appendEdgePoint(points, endPoint);
     return simplifyEdgePoints(points);
   }
 
   const firstAnchor = innerPoints[0];
   const lastAnchor = innerPoints[innerPoints.length - 1];
-  const start = getNodePort(sourceNode, firstAnchor);
-  const end = getNodePort(targetNode, lastAnchor);
+  const startPoint = start || getNodePort(sourceNode, firstAnchor);
+  const endPoint = end || getNodePort(targetNode, lastAnchor);
   const points = [];
-  appendEdgePoint(points, start);
+  appendEdgePoint(points, startPoint);
 
-  if (getPortAxis(sourceCenter, start) === "horizontal") {
-    appendEdgePoint(points, { x: firstAnchor.x, y: start.y });
+  if (getPortAxis(sourceCenter, startPoint) === "horizontal") {
+    appendEdgePoint(points, { x: firstAnchor.x, y: startPoint.y });
   } else {
-    appendEdgePoint(points, { x: start.x, y: firstAnchor.y });
+    appendEdgePoint(points, { x: startPoint.x, y: firstAnchor.y });
   }
   innerPoints.forEach(point => appendEdgePoint(points, point));
 
-  if (getPortAxis(targetCenter, end) === "horizontal") {
-    appendEdgePoint(points, { x: end.x, y: lastAnchor.y });
+  if (getPortAxis(targetCenter, endPoint) === "horizontal") {
+    appendEdgePoint(points, { x: endPoint.x, y: lastAnchor.y });
   } else {
-    appendEdgePoint(points, { x: lastAnchor.x, y: end.y });
+    appendEdgePoint(points, { x: lastAnchor.x, y: endPoint.y });
   }
-  appendEdgePoint(points, end);
+  appendEdgePoint(points, endPoint);
   return simplifyEdgePoints(points);
+}
+
+function moveEdgeSegment(points, segmentIndex, deltaX, deltaY) {
+  const moved = points.map(point => ({ ...point }));
+  const lastSegment = moved.length - 2;
+  const start = moved[segmentIndex];
+  const end = moved[segmentIndex + 1];
+  const isVertical = Math.abs(start.x - end.x) < 0.001;
+
+  if (segmentIndex === 0 && segmentIndex === lastSegment) {
+    if (isVertical) {
+      const x = start.x + deltaX;
+      return simplifyEdgePoints([
+        start,
+        { x, y: start.y },
+        { x, y: end.y },
+        end
+      ]);
+    }
+    const y = start.y + deltaY;
+    return simplifyEdgePoints([
+      start,
+      { x: start.x, y },
+      { x: end.x, y },
+      end
+    ]);
+  }
+
+  if (isVertical) {
+    if (segmentIndex === 0) {
+      moved[1].x += deltaX;
+      moved.splice(1, 0, { x: moved[1].x, y: moved[0].y });
+    } else if (segmentIndex === lastSegment) {
+      moved[segmentIndex].x += deltaX;
+      moved.splice(segmentIndex + 1, 0, { x: moved[segmentIndex + 1].x, y: moved[segmentIndex].y });
+    } else {
+      moved[segmentIndex].x += deltaX;
+      moved[segmentIndex + 1].x += deltaX;
+    }
+  } else if (segmentIndex === 0) {
+    moved[1].y += deltaY;
+    moved.splice(1, 0, { x: moved[0].x, y: moved[1].y });
+  } else if (segmentIndex === lastSegment) {
+    moved[segmentIndex].y += deltaY;
+    moved.splice(segmentIndex + 1, 0, { x: moved[segmentIndex + 1].x, y: moved[segmentIndex].y });
+  } else {
+    moved[segmentIndex].y += deltaY;
+    moved[segmentIndex + 1].y += deltaY;
+  }
+  return simplifyEdgePoints(moved);
+}
+
+function moveEdgeWaypoint(points, pointIndex, deltaX, deltaY) {
+  const moved = points.map(point => ({ ...point }));
+  const previousIndex = pointIndex - 1;
+  const nextIndex = pointIndex + 1;
+  const previousVertical = Math.abs(moved[previousIndex].x - moved[pointIndex].x) < 0.001;
+  const nextVertical = Math.abs(moved[pointIndex].x - moved[nextIndex].x) < 0.001;
+  let x = moved[pointIndex].x + deltaX;
+  let y = moved[pointIndex].y + deltaY;
+
+  if (previousIndex === 0) {
+    if (previousVertical) x = moved[previousIndex].x;
+    else y = moved[previousIndex].y;
+  }
+  if (nextIndex === moved.length - 1) {
+    if (nextVertical) x = moved[nextIndex].x;
+    else y = moved[nextIndex].y;
+  }
+  moved[pointIndex] = { x, y };
+
+  if (previousIndex > 0) {
+    if (previousVertical) moved[previousIndex].x = x;
+    else moved[previousIndex].y = y;
+  }
+  if (nextIndex < moved.length - 1) {
+    if (nextVertical) moved[nextIndex].x = x;
+    else moved[nextIndex].y = y;
+  }
+  return simplifyEdgePoints(moved);
+}
+
+function findNearestEdgeSegment(points, point) {
+  let nearestIndex = 0;
+  let nearestDistance = Infinity;
+  for (let i = 0; i < points.length - 1; i++) {
+    const start = points[i];
+    const end = points[i + 1];
+    const horizontal = Math.abs(start.y - end.y) < 0.001;
+    const nearestPoint = horizontal
+      ? { x: Math.max(Math.min(point.x, Math.max(start.x, end.x)), Math.min(start.x, end.x)), y: start.y }
+      : { x: start.x, y: Math.max(Math.min(point.y, Math.max(start.y, end.y)), Math.min(start.y, end.y)) };
+    const distance = Math.hypot(point.x - nearestPoint.x, point.y - nearestPoint.y);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestIndex = i;
+    }
+  }
+  return nearestIndex;
 }
 
 function renderFlow(name) {
   activeFunction = name;
+  selectedEdgeIndex = null;
   const sequence = buildFlow(editor.value, name);
   const centerX = 450;
   const nodeLeft = centerX - 85;
@@ -722,7 +862,8 @@ function renderFlow(name) {
     };
   };
   const addEdge = (d, sourceIndex, targetIndex, label, labelX, labelY, anchor = "start") => {
-    edges.push({ d, sourceIndex, targetIndex, points: parseEdgePoints(d) });
+    const points = parseEdgePoints(d);
+    edges.push({ d, sourceIndex, targetIndex, points, currentPoints: points, sourcePort: null, targetPort: null });
     if (label) labelEdges.push({ label, x: labelX, y: labelY, anchor });
   };
 
@@ -885,8 +1026,10 @@ function renderFlow(name) {
   grid.style.width = `${contentWidth}px`;
   grid.style.height = `${contentHeight}px`;
   let html = `<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#9ba7ba"/></marker></defs>`;
-  for (const edge of edges) {
-    html += `<path class="flow-edge" d="${edge.d}" fill="none" stroke="#9ba7ba" stroke-width="1.5" marker-end="url(#arrow)"/>`;
+  for (let index = 0; index < edges.length; index++) {
+    const edge = edges[index];
+    html += `<path class="flow-edge-hit" data-edge-index="${index}" d="${edge.d}" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"><title>Klik panah, lalu seret segmen atau titik belok untuk mengubah jalurnya</title></path>`;
+    html += `<path class="flow-edge" data-edge-index="${index}" d="${edge.d}" fill="none" stroke="#9ba7ba" stroke-width="1.5" marker-end="url(#arrow)" pointer-events="none"/>`;
   }
   for (const label of labelEdges) {
     html += `<text x="${label.x}" y="${label.y}" text-anchor="${label.anchor}" font-size="9" font-weight="700" fill="#65738a">${label.label}</text>`;
@@ -896,6 +1039,7 @@ function renderFlow(name) {
     const pos = positions.get(node);
     html += shapeMarkup(node, pos.x, pos.y, pos.w, pos.h, index);
   }
+  html += `<g id="edgeEditorOverlay"></g>`;
 
   svg.innerHTML = html;
   bindNodeDrag(edges);
@@ -905,11 +1049,149 @@ function bindNodeDrag(edges) {
   const nodes = Array.from(svg.querySelectorAll(".node"));
   const nodesByIndex = new Map(nodes.map(node => [Number(node.dataset.index), node]));
   const edgeElements = svg.querySelectorAll(".flow-edge");
+  const edgeHitElements = svg.querySelectorAll(".flow-edge-hit");
+  const edgeEditorOverlay = svg.querySelector("#edgeEditorOverlay");
+  const interaction = {
+    arrowDrag: null,
+    onPointerMove: null,
+    onPointerUp: null
+  };
+  edgeInteraction = interaction;
+
+  const eventToSvgPoint = e => {
+    const point = svg.createSVGPoint();
+    point.x = e.clientX;
+    point.y = e.clientY;
+    return point.matrixTransform(svg.getScreenCTM().inverse());
+  };
+
+  const updateEdgeDisplay = (edgeIndex, points, manualEdit = false) => {
+    const edge = edges[edgeIndex];
+    edge.currentPoints = simplifyEdgePoints(points);
+    if (manualEdit) edge.editedPoints = edge.currentPoints.map(point => ({ ...point }));
+    const d = serializeEdgePoints(edge.currentPoints);
+    edgeElements[edgeIndex].setAttribute("d", d);
+    edgeHitElements[edgeIndex].setAttribute("d", d);
+  };
+
+  const renderEdgeEditor = () => {
+    edgeElements.forEach((path, index) => {
+      path.classList.toggle("selected", index === selectedEdgeIndex);
+    });
+    edgeEditorOverlay.innerHTML = "";
+    if (selectedEdgeIndex === null) return;
+
+    const edge = edges[selectedEdgeIndex];
+    const points = edge.currentPoints;
+    const source = points[0];
+    const target = points[points.length - 1];
+    const endpointHandles = `
+      <g class="edge-endpoint" data-endpoint="source"><circle class="edge-endpoint-hit" cx="${source.x}" cy="${source.y}" r="12"/><circle class="edge-endpoint-dot" cx="${source.x}" cy="${source.y}" r="4"/><title>Seret pangkal panah di sepanjang tepi node</title></g>
+      <g class="edge-endpoint" data-endpoint="target"><circle class="edge-endpoint-hit" cx="${target.x}" cy="${target.y}" r="12"/><circle class="edge-endpoint-dot" cx="${target.x}" cy="${target.y}" r="4"/><title>Seret ujung panah di sepanjang tepi node</title></g>`;
+    const waypointHandles = points.map((point, index) => {
+      if (index === 0 || index === points.length - 1) return "";
+      const previousVertical = Math.abs(points[index - 1].x - point.x) < 0.001;
+      const nextVertical = Math.abs(point.x - points[index + 1].x) < 0.001;
+      const locksX = (index === 1 && previousVertical) || (index === points.length - 2 && nextVertical);
+      const locksY = (index === 1 && !previousVertical) || (index === points.length - 2 && !nextVertical);
+      if (locksX && locksY) return "";
+      return `<g class="edge-waypoint" data-point-index="${index}"><circle class="edge-waypoint-hit" cx="${point.x}" cy="${point.y}" r="12"/><circle class="edge-waypoint-dot" cx="${point.x}" cy="${point.y}" r="4"/><title>Seret titik belok</title></g>`;
+    }).join("");
+    edgeEditorOverlay.innerHTML = endpointHandles + waypointHandles;
+
+    edgeEditorOverlay.querySelectorAll(".edge-endpoint").forEach(handle => {
+      handle.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const edgeIndex = selectedEdgeIndex;
+        interaction.arrowDrag = {
+          type: "endpoint",
+          edgeIndex,
+          endpoint: handle.dataset.endpoint,
+          startPoint: eventToSvgPoint(e),
+          startPoints: edges[edgeIndex].currentPoints.map(point => ({ ...point }))
+        };
+        svg.setPointerCapture(e.pointerId);
+      });
+    });
+
+    edgeEditorOverlay.querySelectorAll(".edge-waypoint").forEach(handle => {
+      handle.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const edgeIndex = selectedEdgeIndex;
+        interaction.arrowDrag = {
+          type: "waypoint",
+          edgeIndex,
+          pointIndex: Number(handle.dataset.pointIndex),
+          startPoint: eventToSvgPoint(e),
+          startPoints: edges[edgeIndex].currentPoints.map(point => ({ ...point }))
+        };
+        svg.setPointerCapture(e.pointerId);
+      });
+    });
+  };
+
+  edgeHitElements.forEach((path, edgeIndex) => {
+    path.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      selectedEdgeIndex = edgeIndex;
+      renderEdgeEditor();
+      interaction.arrowDrag = {
+        type: "segment",
+        edgeIndex,
+        segmentIndex: findNearestEdgeSegment(edges[edgeIndex].currentPoints, eventToSvgPoint(e)),
+        startPoint: eventToSvgPoint(e),
+        startPoints: edges[edgeIndex].currentPoints.map(point => ({ ...point }))
+      };
+      svg.setPointerCapture(e.pointerId);
+    });
+  });
+
+  interaction.onPointerMove = e => {
+    if (!interaction.arrowDrag) return;
+    const arrowDrag = interaction.arrowDrag;
+    const point = eventToSvgPoint(e);
+    const deltaX = point.x - arrowDrag.startPoint.x;
+    const deltaY = point.y - arrowDrag.startPoint.y;
+    if (Math.abs(deltaX) < 0.25 && Math.abs(deltaY) < 0.25) return;
+
+    if (arrowDrag.type === "endpoint") {
+      const edge = edges[arrowDrag.edgeIndex];
+      const nodeIndex = arrowDrag.endpoint === "source" ? edge.sourceIndex : edge.targetIndex;
+      const node = nodesByIndex.get(nodeIndex);
+      const port = getNodeBoundaryPoint(node, point);
+      if (arrowDrag.endpoint === "source") edge.sourcePort = port;
+      else edge.targetPort = port;
+      updateEdgeDisplay(arrowDrag.edgeIndex, routeEdge(
+        edge,
+        nodesByIndex.get(edge.sourceIndex),
+        nodesByIndex.get(edge.targetIndex)
+      ));
+    } else {
+      const points = arrowDrag.type === "waypoint"
+        ? moveEdgeWaypoint(arrowDrag.startPoints, arrowDrag.pointIndex, deltaX, deltaY)
+        : moveEdgeSegment(arrowDrag.startPoints, arrowDrag.segmentIndex, deltaX, deltaY);
+      updateEdgeDisplay(arrowDrag.edgeIndex, points, true);
+    }
+    renderEdgeEditor();
+  };
+
+  interaction.onPointerUp = e => {
+    if (!interaction.arrowDrag) return;
+    interaction.arrowDrag = null;
+    if (svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId);
+  };
 
   svg.querySelectorAll(".node").forEach(nodeEl => {
     let offset = null;
     nodeEl.addEventListener("pointerdown", e => {
       e.stopPropagation();
+      if (selectedEdgeIndex !== null) {
+        selectedEdgeIndex = null;
+        renderEdgeEditor();
+      }
       const pt = svg.createSVGPoint();
       pt.x = e.clientX; pt.y = e.clientY;
       const cursor = pt.matrixTransform(svg.getScreenCTM().inverse());
@@ -934,13 +1216,16 @@ function bindNodeDrag(edges) {
       nodeEl.setAttribute("transform", `translate(${dx - firstBox.x}, ${dy - firstBox.y})`);
 
       const nodeIndex = Number(nodeEl.dataset.index);
+      let selectedEdgeUpdated = false;
       edges.forEach((edge, edgeIndex) => {
         if (edge.sourceIndex !== nodeIndex && edge.targetIndex !== nodeIndex) return;
 
         const sourceNode = nodesByIndex.get(edge.sourceIndex);
         const targetNode = nodesByIndex.get(edge.targetIndex);
-        edgeElements[edgeIndex].setAttribute("d", serializeEdgePoints(routeEdge(edge, sourceNode, targetNode)));
+        updateEdgeDisplay(edgeIndex, routeEdge(edge, sourceNode, targetNode));
+        if (edgeIndex === selectedEdgeIndex) selectedEdgeUpdated = true;
       });
+      if (selectedEdgeUpdated) renderEdgeEditor();
     });
     nodeEl.addEventListener("pointerup", () => { offset = null; });
     nodeEl.addEventListener("dblclick", () => {
@@ -988,8 +1273,21 @@ function applyCanvasTransform() {
   grid.style.transform = `translate(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px)) scale(${zoom})`;
 }
 
+svg.addEventListener("pointermove", e => {
+  if (edgeInteraction) edgeInteraction.onPointerMove(e);
+});
+svg.addEventListener("pointerup", e => {
+  if (edgeInteraction) edgeInteraction.onPointerUp(e);
+});
+
 stage.addEventListener("pointerdown", e => {
-  if (e.target.closest(".node")) return;
+  if (e.target.closest(".node, .flow-edge-hit, .edge-waypoint-hit, .edge-endpoint-hit")) return;
+  if (selectedEdgeIndex !== null) {
+    selectedEdgeIndex = null;
+    const overlay = svg.querySelector("#edgeEditorOverlay");
+    overlay.innerHTML = "";
+    svg.querySelectorAll(".flow-edge").forEach(path => path.classList.remove("selected"));
+  }
   draggingCanvas = true;
   dragStart = { x: e.clientX, y: e.clientY };
   panStart = { ...pan };
@@ -1067,6 +1365,8 @@ document.addEventListener("click", () => $("#exportMenu").classList.remove("open
 function serializeSvg() {
   const clone = svg.cloneNode(true);
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.querySelector("#edgeEditorOverlay").remove();
+  clone.querySelectorAll(".flow-edge-hit").forEach(path => path.remove());
   const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
   style.textContent = "text{font-family:Segoe UI,Arial,sans-serif}";
   clone.insertBefore(style, clone.firstChild);

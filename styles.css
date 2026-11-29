@@ -150,6 +150,13 @@ textarea {
 .canvas-stage.dragging { cursor: grabbing; }
 .canvas-grid { position: absolute; left: 50%; top: 48%; width: 900px; height: 760px; transform-origin: center; transform: translate(-50%, -50%) scale(1); }
 #flowSvg { width: 100%; height: 100%; overflow: visible; }
+.flow-edge-hit { cursor: grab; }
+.flow-edge.selected { stroke: #536fce; stroke-width: 2.5; }
+.edge-waypoint-hit { fill: transparent; pointer-events: all; cursor: move; }
+.edge-waypoint-dot { fill: #fff; stroke: #536fce; stroke-width: 2; pointer-events: none; vector-effect: non-scaling-stroke; }
+.edge-endpoint-hit { fill: transparent; pointer-events: all; cursor: crosshair; }
+.edge-endpoint-dot { fill: #fff; stroke: #e58b39; stroke-width: 2; pointer-events: none; vector-effect: non-scaling-stroke; }
+.edge-endpoint[data-endpoint="target"] .edge-endpoint-dot { stroke: #536fce; }
 .canvas-stage svg text { user-select: none; }
 .legend { display: flex; align-items: center; justify-content: center; gap: 22px; border-top: 1px solid #edf0f4; background: rgba(255,255,255,.95); color: #8792a3; font-size: 9px; }
 .legend span { display: flex; align-items: center; gap: 5px; }
@@ -184,6 +191,7 @@ body.dark .canvas-stage { background-color:#20283a; background-image:radial-grad
 @media print {
   body { background:#fff; }
   .topbar, .editor-panel, .canvas-toolbar, .legend { display:none !important; }
+  #edgeEditorOverlay { display:none !important; }
   .workspace { height:auto; display:block; }
   .canvas-panel { height:100vh; display:block; background:#fff; }
   .canvas-stage { height:100%; background:#fff; }
