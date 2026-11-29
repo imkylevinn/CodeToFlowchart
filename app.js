@@ -708,6 +708,8 @@ function renderFlow(name) {
   const contentWidth = Math.max(900, centerX + 255 + maxDepth * 45);
   const contentHeight = Math.max(760, y + 40);
   svg.setAttribute("viewBox", `0 0 ${contentWidth} ${contentHeight}`);
+  grid.style.width = `${contentWidth}px`;
+  grid.style.height = `${contentHeight}px`;
   let html = `<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#9ba7ba"/></marker></defs>`;
   for (const edge of edges) {
     html += `<path d="${edge.d}" fill="none" stroke="#9ba7ba" stroke-width="1.5" marker-end="url(#arrow)"/>`;
@@ -785,7 +787,7 @@ function convert() {
 }
 
 function setZoom(value) {
-  zoom = Math.max(.4, Math.min(2, value));
+  zoom = Math.max(.01, Math.min(5, value));
   applyCanvasTransform();
   $("#zoomLabel").textContent = `${Math.round(zoom * 100)}%`;
 }
@@ -820,7 +822,12 @@ stage.addEventListener("wheel", e => {
 $("#zoomIn").addEventListener("click", () => setZoom(zoom + .1));
 $("#zoomOut").addEventListener("click", () => setZoom(zoom - .1));
 $("#zoomReset").addEventListener("click", () => { pan = {x: 0, y: 0}; setZoom(1); });
-$("#fitBtn").addEventListener("click", () => { pan = {x: 0, y: 0}; setZoom(.82); });
+$("#fitBtn").addEventListener("click", () => {
+  pan = {x: 0, y: 0};
+  const { width, height } = svg.viewBox.baseVal;
+  const fitZoom = Math.min(1, stage.clientWidth / width, stage.clientHeight / height) * .9;
+  setZoom(fitZoom);
+});
 
 editor.addEventListener("input", () => {
   updateEditorMetrics();
