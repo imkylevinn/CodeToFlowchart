@@ -383,7 +383,7 @@ function buildFlow(code, name) {
   return nodes;
 }
 
-function shapeMarkup(node, x, y, width = 150, height = 48) {
+function shapeMarkup(node, x, y, width, height, index) {
   const cx = x + width / 2;
   const cy = y + height / 2;
   let shape = "";
@@ -411,7 +411,7 @@ function shapeMarkup(node, x, y, width = 150, height = 48) {
     `<tspan x="${cx}" y="${firstLineY + index * lineHeight}">${escapeXml(line)}</tspan>`
   ).join("");
   const text = `<text text-anchor="middle" font-size="${fontSize}" font-family="Segoe UI,Arial" fill="#39465e" data-node-text="${safeText}">${textLines}</text>`;
-  return `<g class="node" data-index="${node.index}" aria-label="${safeText}" style="cursor:move"><title>${safeText}</title>${shape}${text}</g>`;
+  return `<g class="node" data-index="${index}" aria-label="${safeText}" style="cursor:move"><title>${safeText}</title>${shape}${text}</g>`;
 }
 
 function wrapFlowText(text, maxChars) {
@@ -444,6 +444,166 @@ function wrapFlowText(text, maxChars) {
 
 function escapeXml(value) {
   return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function parseEdgePoints(path) {
+  const points = [];
+  const pattern = /[ML]\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g;
+  let match;
+  while ((match = pattern.exec(path))) {
+    points.push({ x: Number(match[1]), y: Number(match[2]) });
+  }
+  return points;
+}
+
+function serializeEdgePoints(points) {
+  return points.map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`).join(" ");
+}
+
+function getNodeTranslation(node) {
+  const matrix = node.transform.baseVal.numberOfItems
+    ? node.transform.baseVal.getItem(0).matrix
+    : null;
+  return matrix ? { x: matrix.e, y: matrix.f } : { x: 0, y: 0 };
+}
+
+function getNodeCenter(node) {
+  const shape = node.querySelector("rect,polygon,circle");
+  const box = shape.getBBox();
+  const translation = getNodeTranslation(node);
+  return {
+    x: box.x + box.width / 2 + translation.x,
+    y: box.y + box.height / 2 + translation.y
+  };
+}
+
+function getNodePort(node, toward) {
+  const shape = node.querySelector("rect,polygon,circle");
+  const box = shape.getBBox();
+  const translation = getNodeTranslation(node);
+  const center = {
+    x: box.x + box.width / 2 + translation.x,
+    y: box.y + box.height / 2 + translation.y
+  };
+  let direction = { x: toward.x - center.x, y: toward.y - center.y };
+  if (Math.abs(direction.x) < 0.001 && Math.abs(direction.y) < 0.001) direction = { x: 0, y: 1 };
+
+  let vertices;
+  if (shape.tagName.toLowerCase() === "polygon") {
+    const coordinates = shape.getAttribute("points").trim().split(/[\s,]+/).map(Number);
+    vertices = [];
+    for (let i = 0; i < coordinates.length; i += 2) {
+      vertices.push({ x: coordinates[i] + translation.x, y: coordinates[i + 1] + translation.y });
+    }
+  } else {
+    vertices = [
+      { x: box.x + translation.x, y: box.y + translation.y },
+      { x: box.x + box.width + translation.x, y: box.y + translation.y },
+      { x: box.x + box.width + translation.x, y: box.y + box.height + translation.y },
+      { x: box.x + translation.x, y: box.y + box.height + translation.y }
+    ];
+  }
+
+  let nearest = null;
+  for (let i = 0; i < vertices.length; i++) {
+    const start = vertices[i];
+    const end = vertices[(i + 1) % vertices.length];
+    const edge = { x: end.x - start.x, y: end.y - start.y };
+    const relative = { x: start.x - center.x, y: start.y - center.y };
+    const denominator = direction.x * edge.y - direction.y * edge.x;
+    if (Math.abs(denominator) < 0.001) continue;
+
+    const distance = (relative.x * edge.y - relative.y * edge.x) / denominator;
+    const edgePosition = (relative.x * direction.y - relative.y * direction.x) / denominator;
+    if (distance < 0 || edgePosition < 0 || edgePosition > 1 || (nearest && distance >= nearest.distance)) continue;
+    nearest = {
+      distance,
+      x: center.x + direction.x * distance,
+      y: center.y + direction.y * distance
+    };
+  }
+  return nearest || center;
+}
+
+function getPortAxis(center, port) {
+  return Math.abs(port.x - center.x) > Math.abs(port.y - center.y) ? "horizontal" : "vertical";
+}
+
+function appendEdgePoint(points, point) {
+  const previous = points[points.length - 1];
+  if (!previous || Math.abs(previous.x - point.x) > 0.001 || Math.abs(previous.y - point.y) > 0.001) {
+    points.push(point);
+  }
+}
+
+function simplifyEdgePoints(points) {
+  const simplified = [];
+  points.forEach(point => appendEdgePoint(simplified, point));
+  for (let i = 1; i < simplified.length - 1;) {
+    const previous = simplified[i - 1];
+    const current = simplified[i];
+    const next = simplified[i + 1];
+    if (
+      (Math.abs(previous.x - current.x) < 0.001 && Math.abs(current.x - next.x) < 0.001) ||
+      (Math.abs(previous.y - current.y) < 0.001 && Math.abs(current.y - next.y) < 0.001)
+    ) {
+      simplified.splice(i, 1);
+    } else {
+      i++;
+    }
+  }
+  return simplified;
+}
+
+function routeEdge(edge, sourceNode, targetNode) {
+  const sourceCenter = getNodeCenter(sourceNode);
+  const targetCenter = getNodeCenter(targetNode);
+  const innerPoints = edge.points.slice(1, -1);
+  if (!innerPoints.length) {
+    const start = getNodePort(sourceNode, targetCenter);
+    const end = getNodePort(targetNode, sourceCenter);
+    const startAxis = getPortAxis(sourceCenter, start);
+    const endAxis = getPortAxis(targetCenter, end);
+    const points = [start];
+
+    if (startAxis === "horizontal" && endAxis === "horizontal") {
+      const middleX = (start.x + end.x) / 2;
+      appendEdgePoint(points, { x: middleX, y: start.y });
+      appendEdgePoint(points, { x: middleX, y: end.y });
+    } else if (startAxis === "vertical" && endAxis === "vertical") {
+      const middleY = (start.y + end.y) / 2;
+      appendEdgePoint(points, { x: start.x, y: middleY });
+      appendEdgePoint(points, { x: end.x, y: middleY });
+    } else if (startAxis === "horizontal") {
+      appendEdgePoint(points, { x: end.x, y: start.y });
+    } else {
+      appendEdgePoint(points, { x: start.x, y: end.y });
+    }
+    appendEdgePoint(points, end);
+    return simplifyEdgePoints(points);
+  }
+
+  const firstAnchor = innerPoints[0];
+  const lastAnchor = innerPoints[innerPoints.length - 1];
+  const start = getNodePort(sourceNode, firstAnchor);
+  const end = getNodePort(targetNode, lastAnchor);
+  const points = [];
+  appendEdgePoint(points, start);
+
+  if (getPortAxis(sourceCenter, start) === "horizontal") {
+    appendEdgePoint(points, { x: firstAnchor.x, y: start.y });
+  } else {
+    appendEdgePoint(points, { x: start.x, y: firstAnchor.y });
+  }
+  innerPoints.forEach(point => appendEdgePoint(points, point));
+
+  if (getPortAxis(targetCenter, end) === "horizontal") {
+    appendEdgePoint(points, { x: end.x, y: lastAnchor.y });
+  } else {
+    appendEdgePoint(points, { x: lastAnchor.x, y: end.y });
+  }
+  appendEdgePoint(points, end);
+  return simplifyEdgePoints(points);
 }
 
 function renderFlow(name) {
@@ -561,8 +721,8 @@ function renderFlow(name) {
       right: nodeLeft + 170 + (60 + depthFromOutside * 45 + routeSlot * 24)
     };
   };
-  const addEdge = (d, label, labelX, labelY, anchor = "start") => {
-    edges.push({ d });
+  const addEdge = (d, sourceIndex, targetIndex, label, labelX, labelY, anchor = "start") => {
+    edges.push({ d, sourceIndex, targetIndex, points: parseEdgePoints(d) });
     if (label) labelEdges.push({ label, x: labelX, y: labelY, anchor });
   };
 
@@ -582,6 +742,8 @@ function renderFlow(name) {
         customTargets.add(control.bodyStart);
         addEdge(
           `M ${decision.centerX} ${decision.bottom} L ${firstPos.centerX} ${firstPos.top}`,
+          control.decisionIndex,
+          control.bodyStart,
           "Yes",
           decision.centerX + 8,
           (decision.bottom + firstPos.top) / 2
@@ -590,7 +752,9 @@ function renderFlow(name) {
       if (lastBody) {
         customSources.add(control.bodyEnd);
         addEdge(
-          `M ${lastPos.left} ${lastPos.centerY} L ${gutters.left} ${lastPos.centerY} L ${gutters.left} ${decision.centerY} L ${decision.left} ${decision.centerY}`
+          `M ${lastPos.left} ${lastPos.centerY} L ${gutters.left} ${lastPos.centerY} L ${gutters.left} ${decision.centerY} L ${decision.left} ${decision.centerY}`,
+          control.bodyEnd,
+          control.decisionIndex
         );
       }
       if (nextNode) {
@@ -599,6 +763,8 @@ function renderFlow(name) {
         customTargets.add(control.afterIndex);
         addEdge(
           `M ${decision.right} ${decision.centerY} L ${gutters.right} ${decision.centerY} L ${gutters.right} ${nextPos.centerY} L ${nextPos.right} ${nextPos.centerY}`,
+          control.decisionIndex,
+          control.afterIndex,
           "No",
           (decision.right + gutters.right) / 2,
           decision.centerY - 7,
@@ -620,6 +786,8 @@ function renderFlow(name) {
       customTargets.add(control.yesStart);
       addEdge(
         `M ${decision.centerX} ${decision.bottom} L ${yesPos.centerX} ${yesPos.top}`,
+        control.decisionIndex,
+        control.yesStart,
         "Yes",
         decision.centerX + 8,
         (decision.bottom + yesPos.top) / 2
@@ -628,6 +796,8 @@ function renderFlow(name) {
         customTargets.add(noIndex);
         addEdge(
           `M ${decision.right} ${decision.centerY} L ${gutters.right} ${decision.centerY} L ${gutters.right} ${noPos.centerY} L ${noPos.right} ${noPos.centerY}`,
+          control.decisionIndex,
+          noIndex,
           "No",
           (decision.right + gutters.right) / 2,
           decision.centerY - 7,
@@ -639,20 +809,20 @@ function renderFlow(name) {
         if (control.noStart >= 0) {
           if (nextPos) {
             const mergeGutter = gutters.right + 24;
-            addEdge(`M ${yesEnd.right} ${yesEnd.centerY} L ${mergeGutter} ${yesEnd.centerY} L ${mergeGutter} ${nextPos.centerY} L ${nextPos.right} ${nextPos.centerY}`);
+            addEdge(`M ${yesEnd.right} ${yesEnd.centerY} L ${mergeGutter} ${yesEnd.centerY} L ${mergeGutter} ${nextPos.centerY} L ${nextPos.right} ${nextPos.centerY}`, control.yesEnd, control.afterIndex);
             customTargets.add(control.afterIndex);
           }
         }
         customSources.add(control.yesEnd);
         if (control.noStart < 0 && nextPos) {
-          addEdge(`M ${yesEnd.centerX} ${yesEnd.bottom} L ${nextPos.centerX} ${nextPos.top}`);
+          addEdge(`M ${yesEnd.centerX} ${yesEnd.bottom} L ${nextPos.centerX} ${nextPos.top}`, control.yesEnd, control.afterIndex);
           customTargets.add(control.afterIndex);
         }
       }
       if (control.noStart >= 0 && control.noEnd >= 0 && nextPos) {
         const noEnd = positions.get(flatNodes[control.noEnd]);
         const mergeGutter = gutters.right + 24;
-        addEdge(`M ${noEnd.right} ${noEnd.centerY} L ${mergeGutter} ${noEnd.centerY} L ${mergeGutter} ${nextPos.centerY} L ${nextPos.right} ${nextPos.centerY}`);
+        addEdge(`M ${noEnd.right} ${noEnd.centerY} L ${mergeGutter} ${noEnd.centerY} L ${mergeGutter} ${nextPos.centerY} L ${nextPos.right} ${nextPos.centerY}`, control.noEnd, control.afterIndex);
         customSources.add(control.noEnd);
         customTargets.add(control.afterIndex);
       }
@@ -670,6 +840,8 @@ function renderFlow(name) {
           customSources.add(control.decisionIndex);
           addEdge(
             `M ${decision.centerX} ${decision.bottom} L ${targetPos.centerX} ${targetPos.top}`,
+            control.decisionIndex,
+            range.start,
             "Yes",
             decision.centerX + 8,
             (decision.bottom + targetPos.top) / 2
@@ -679,6 +851,8 @@ function renderFlow(name) {
           customSources.add(control.decisionIndex);
           addEdge(
             `M ${decision.right} ${decision.centerY} L ${branchGutter} ${decision.centerY} L ${branchGutter} ${targetPos.centerY} L ${targetPos.right} ${targetPos.centerY}`,
+            control.decisionIndex,
+            range.start,
             "No",
             (decision.right + branchGutter) / 2,
             decision.centerY - 7,
@@ -691,7 +865,7 @@ function renderFlow(name) {
           const branchEnd = positions.get(flatNodes[range.end]);
           const nextPos = positions.get(nextNode);
           const branchGutter = gutters.right + 24 + i * 18;
-          addEdge(`M ${branchEnd.right} ${branchEnd.centerY} L ${branchGutter} ${branchEnd.centerY} L ${branchGutter} ${nextPos.centerY} L ${nextPos.right} ${nextPos.centerY}`);
+          addEdge(`M ${branchEnd.right} ${branchEnd.centerY} L ${branchGutter} ${branchEnd.centerY} L ${branchGutter} ${nextPos.centerY} L ${nextPos.right} ${nextPos.centerY}`, range.end, control.afterIndex);
         }
       }
       continue;
@@ -702,7 +876,7 @@ function renderFlow(name) {
     if (customSources.has(i) || customTargets.has(i + 1)) continue;
     const from = positions.get(flatNodes[i]);
     const to = positions.get(flatNodes[i + 1]);
-    addEdge(`M ${from.centerX} ${from.bottom} L ${to.centerX} ${to.top}`);
+    addEdge(`M ${from.centerX} ${from.bottom} L ${to.centerX} ${to.top}`, i, i + 1);
   }
 
   const contentWidth = Math.max(900, centerX + 255 + maxDepth * 45);
@@ -712,20 +886,26 @@ function renderFlow(name) {
   grid.style.height = `${contentHeight}px`;
   let html = `<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#9ba7ba"/></marker></defs>`;
   for (const edge of edges) {
-    html += `<path d="${edge.d}" fill="none" stroke="#9ba7ba" stroke-width="1.5" marker-end="url(#arrow)"/>`;
+    html += `<path class="flow-edge" d="${edge.d}" fill="none" stroke="#9ba7ba" stroke-width="1.5" marker-end="url(#arrow)"/>`;
   }
   for (const label of labelEdges) {
     html += `<text x="${label.x}" y="${label.y}" text-anchor="${label.anchor}" font-size="9" font-weight="700" fill="#65738a">${label.label}</text>`;
   }
-  for (const [node, pos] of positions) {
-    html += shapeMarkup(node, pos.x, pos.y, pos.w, pos.h);
+  for (let index = 0; index < flatNodes.length; index++) {
+    const node = flatNodes[index];
+    const pos = positions.get(node);
+    html += shapeMarkup(node, pos.x, pos.y, pos.w, pos.h, index);
   }
 
   svg.innerHTML = html;
-  bindNodeDrag();
+  bindNodeDrag(edges);
 }
 
-function bindNodeDrag() {
+function bindNodeDrag(edges) {
+  const nodes = Array.from(svg.querySelectorAll(".node"));
+  const nodesByIndex = new Map(nodes.map(node => [Number(node.dataset.index), node]));
+  const edgeElements = svg.querySelectorAll(".flow-edge");
+
   svg.querySelectorAll(".node").forEach(nodeEl => {
     let offset = null;
     nodeEl.addEventListener("pointerdown", e => {
@@ -735,7 +915,11 @@ function bindNodeDrag() {
       const cursor = pt.matrixTransform(svg.getScreenCTM().inverse());
       const shape = nodeEl.querySelector("rect,polygon,circle");
       const box = shape.getBBox();
-      offset = { x: cursor.x - box.x, y: cursor.y - box.y };
+      const translation = getNodeTranslation(nodeEl);
+      offset = {
+        x: cursor.x - box.x - translation.x,
+        y: cursor.y - box.y - translation.y
+      };
       nodeEl.setPointerCapture(e.pointerId);
     });
     nodeEl.addEventListener("pointermove", e => {
@@ -746,9 +930,17 @@ function bindNodeDrag() {
       nodeEl.query = null;
       const dx = cursor.x - offset.x;
       const dy = cursor.y - offset.y;
-      const old = nodeEl.transform.baseVal.numberOfItems ? nodeEl.transform.baseVal.getItem(0).matrix : null;
       const firstBox = nodeEl.querySelector("rect,polygon,circle").getBBox();
       nodeEl.setAttribute("transform", `translate(${dx - firstBox.x}, ${dy - firstBox.y})`);
+
+      const nodeIndex = Number(nodeEl.dataset.index);
+      edges.forEach((edge, edgeIndex) => {
+        if (edge.sourceIndex !== nodeIndex && edge.targetIndex !== nodeIndex) return;
+
+        const sourceNode = nodesByIndex.get(edge.sourceIndex);
+        const targetNode = nodesByIndex.get(edge.targetIndex);
+        edgeElements[edgeIndex].setAttribute("d", serializeEdgePoints(routeEdge(edge, sourceNode, targetNode)));
+      });
     });
     nodeEl.addEventListener("pointerup", () => { offset = null; });
     nodeEl.addEventListener("dblclick", () => {

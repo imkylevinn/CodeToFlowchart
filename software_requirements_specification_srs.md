@@ -47,7 +47,7 @@ Mesin *parser* (AST - *Abstract Syntax Tree*) wajib memetakan setiap konstruksi 
 * **FR-09:** Sistem menggunakan *Single-Column Vertical Spine Layout*: seluruh simbol pada satu flowchart memiliki koordinat `centerX` yang identik dan tersusun vertikal. Cabang kontrol hanya dirender melalui jalur panah orthogonal pada koridor kiri/kanan, bukan dengan menggeser simbol ke samping.
 * **FR-10:** Pengguna dapat melakukan navigasi kanvas meliputi *Zoom In*, *Zoom Out*, *Reset Zoom*, *Fit to Screen*, dan *Pan* (geser layar). *Fit to Screen* menyesuaikan zoom berdasarkan ukuran diagram dan area kanvas yang tersedia.
 * **FR-10a:** Ukuran kanvas mengikuti dimensi aktual diagram agar teks flowchart panjang tetap terbaca pada zoom normal; pengguna dapat memperbesar hingga 500% dan memperkecil hingga 1%.
-* **FR-11:** Pengguna dapat menyunting label teks simbol sebelum diekspor. Jika posisi simbol dapat digeser, pergeseran hanya boleh pada sumbu vertikal dan tidak boleh mengubah `centerX` bersama.
+* **FR-11:** Pengguna dapat menyunting label teks simbol sebelum diekspor. Simbol dapat digeser pada kanvas tanpa memutus konektivitas panah; seluruh panah yang terhubung mengikuti posisi terbaru simbol dan memilih sisi sambungan yang sesuai.
 * **FR-12:** Kanvas mendukung flowchart berukuran besar tanpa simbol connector halaman; pengguna menavigasi diagram menggunakan *pan* dan *zoom*.
 * **FR-12a:** Setiap simbol flowchart menyediakan nama aksesibel dan tooltip yang memuat label teks node secara lengkap, termasuk teks output yang telah diformat.
 
@@ -224,3 +224,4 @@ Sistem wajib lolos pengujian berikut:
 3. Toolbar kanvas tetap terlihat dan dapat diklik.
 4. Scroll halaman memiliki nilai yang sama dengan viewport, tanpa halaman yang ikut membesar.
 5. Editor menggunakan scroll internal untuk baris dan kolom kode panjang.
+6. Setelah simbol digeser secara horizontal atau vertikal, panah masuk dan keluar tetap menempel pada sisi simbol yang sesuai dan mempertahankan jalur orthogonal.
