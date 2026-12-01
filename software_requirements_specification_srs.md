@@ -1,6 +1,7 @@
 # Software Requirements Specification (SRS)
 **Nama Proyek:** C-to-Flowchart Generator Web App  
-**Versi:** 1.6  
+**Versi:** 1.7
+
 **Deskripsi:** Aplikasi berbasis web untuk mengonversi kode sumber bahasa pemrograman C menjadi diagram alir (*flowchart*) secara otomatis berdasarkan standar simbol diagram alir yang telah ditentukan.
 
 ---
@@ -60,7 +61,7 @@ Mesin *parser* (AST - *Abstract Syntax Tree*) wajib memetakan setiap konstruksi 
 ## 4. Kebutuhan Non-Fungsional (Non-Functional Requirements)
 * **Performa (NFR-01):** Waktu pemrosesan dari kode C (hingga 500 baris) menjadi diagram visual harus selesai dalam waktu $\le 2$ detik.
 * **Keamanan (NFR-02):** Kode C tidak boleh dieksekusi secara langsung (*arbitrary code execution*) di sisi server. Proses analisis kode wajib dilakukan menggunakan *Static Code Analysis* (AST Parser) di sisi klien (*client-side*) atau di dalam lingkungan *sandbox* terisolasi.
-* **Usabilitas & Responsivitas (NFR-03):** Antarmuka menggunakan tampilan *split-screen* (Editor Kode di sisi kiri, Kanvas Flowchart di sisi kanan) dan dapat diakses dengan baik melalui peramban desktop modern (Chrome, Firefox, Edge, Safari).
+* **Usabilitas & Responsivitas (NFR-03):** Antarmuka menggunakan tampilan *split-screen* (Editor Kode di sisi kiri, Kanvas Flowchart di sisi kanan) pada desktop dan tablet lanskap. Pada tablet berukuran kecil dan ponsel, pengguna dapat berpindah antara tampilan Editor Kode dan Flowchart tanpa kehilangan isi kode atau hasil diagram. Seluruh fungsi utama tetap dapat diakses melalui peramban modern dan interaksi sentuh.
 
 ---
 
@@ -190,7 +191,7 @@ Setiap loop atau `if` memiliki `depth` / `nestingLevel`. Koordinat gutter dihitu
 
 ## 8. Stabilitas Tampilan untuk Kode Panjang
 
-Versi 1.4 wajib menjaga seluruh antarmuka tetap berada pada ukuran viewport desktop atau responsif, meskipun pengguna memasukkan atau menempelkan kode sumber dalam jumlah baris yang sangat banyak.
+Sistem wajib menjaga seluruh antarmuka tetap berada pada ukuran viewport desktop atau responsif, meskipun pengguna memasukkan atau menempelkan kode sumber dalam jumlah baris yang sangat banyak.
 
 ### 8.1 Pembatasan Ukuran Layar
 
@@ -228,3 +229,12 @@ Sistem wajib lolos pengujian berikut:
 7. Pengguna dapat memilih panah, menggeser segmen dan titik belok, serta memastikan ujung panah tetap terhubung ke node.
 8. Pengguna dapat memindahkan titik sambung kedua ujung panah di sepanjang tepi node dan memastikan titik sambung mengikuti node saat node digeser.
 9. Pengguna dapat menggeser jalur panah bercabang dan memastikan label Yes/No ikut berpindah mengikuti jalurnya.
+
+### 8.5 Responsivitas Ponsel dan Tablet
+
+1. Pada lebar viewport **lebih dari 800px**, editor dan kanvas ditampilkan berdampingan. Pada lebar **800px atau kurang**, workspace menyediakan kontrol tampilan **Editor Kode** dan **Flowchart**; panel yang tidak dipilih disembunyikan tanpa menghapus atau mereset isinya.
+2. Pada tampilan kecil, toolbar kanvas boleh membungkus menjadi beberapa baris. Tab fungsi dapat digulir secara horizontal dan kontrol zoom, *fit*, pan, serta ekspor tetap terlihat dan dapat digunakan.
+3. Tombol unggah, konversi, tema, pergantian panel, serta kontrol kanvas tetap tersedia pada layar kecil. Jika teks tombol dipadatkan atau disembunyikan, nama aksesibelnya tetap harus tersedia.
+4. Tinggi workspace mengikuti viewport yang terlihat, termasuk perubahan area browser pada perangkat seluler. Halaman tidak boleh mengalami scroll horizontal; editor dan kanvas menggunakan area gulir atau navigasi internal masing-masing.
+5. Pan dan zoom kanvas harus dapat digunakan dengan sentuhan tanpa mengganggu interaksi tombol toolbar. Target sentuh kontrol utama harus cukup besar untuk digunakan dengan nyaman.
+6. Verifikasi layout dan fungsi pada lebar viewport **320px, 375px, 768px, dan 1024px**: berpindah panel, mengedit kode, mengunggah file, mengonversi kode, memilih tab fungsi, menggunakan zoom/pan, mengganti tema, serta mengekspor diagram.

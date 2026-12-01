@@ -21,19 +21,23 @@
       <button class="icon-button" id="themeBtn" title="Ubah tema" aria-label="Ubah tema">
         <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c0-.4-.03-.8-.08-1.18A7 7 0 0 1 12 3Z"/></svg>
       </button>
-      <button class="secondary-button" id="uploadBtn">
+      <button class="secondary-button" id="uploadBtn" aria-label="Unggah file kode C">
         <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
         Unggah File
       </button>
       <input type="file" id="fileInput" accept=".c,.txt" hidden />
-      <button class="primary-button" id="convertBtn">
+      <button class="primary-button" id="convertBtn" aria-label="Konversi kode ke flowchart">
         <svg viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg>
         Konversi
       </button>
     </div>
   </header>
 
-  <main class="workspace">
+  <main class="workspace mobile-view-canvas">
+    <nav class="workspace-view-switcher" role="group" aria-label="Pilih tampilan workspace">
+      <button type="button" class="view-switch active" data-view="canvas" aria-pressed="true">Flowchart</button>
+      <button type="button" class="view-switch" data-view="editor" aria-pressed="false">Editor kode</button>
+    </nav>
     <aside class="editor-panel">
       <div class="panel-head">
         <div>

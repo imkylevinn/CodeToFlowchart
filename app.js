@@ -1332,11 +1332,30 @@ function renderTabs() {
 function convert() {
   const result = validateCode(editor.value);
   setValidation(result);
-  if (!result.ok) return;
+  if (!result.ok) {
+    setWorkspaceView("editor");
+    return;
+  }
   renderTabs();
   const current = activeFunction;
   renderFlow(extractFunctions(editor.value).some(f => f.name === current) || current === "main" ? current : "main");
+  setWorkspaceView("canvas");
 }
+
+function setWorkspaceView(view) {
+  const workspace = $(".workspace");
+  workspace.classList.toggle("mobile-view-editor", view === "editor");
+  workspace.classList.toggle("mobile-view-canvas", view === "canvas");
+  document.querySelectorAll(".view-switch").forEach(button => {
+    const active = button.dataset.view === view;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+document.querySelectorAll(".view-switch").forEach(button => {
+  button.addEventListener("click", () => setWorkspaceView(button.dataset.view));
+});
 
 function setZoom(value) {
   zoom = Math.max(.01, Math.min(5, value));
